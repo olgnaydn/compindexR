@@ -1,59 +1,59 @@
-#' Calculate Si using linear method by excluding Xi using VIF
+#' Calculate sensitivity indices after VIF threshold filtering
 #'
 #' @name si_linear_exc_vif
+#' @description Computes predictor Variance Inflation Factors directly from
+#'   auxiliary linear regressions (`X_i ~ X_{-i}`), excludes variables above
+#'   `vif_threshold`, and computes linear sensitivity indices on remaining variables.
 #'
-#' @description Calculate Si using linear method by excluding Xi using VIF
+#' @param x A numeric data frame or matrix.
+#' @param avg_type Aggregation rule: `"simple"`, `"geometric"`, or `"harmonic"`.
+#' @param vif_threshold Numeric VIF cutoff above which variables are excluded (default `4.5`).
 #'
-#' @param x A Dataframe
-#' @param avg_type Choosing average type. So far "simple", "geometric" and "harmonic" average are availableç
-#' @param vif_threshold Threshold for VIF. Based on this threshold variables from input data (x) are excluded for the calculations.
-#'
-#' @return A data frame
-#'
+#' @return A named list with `vif_calc`, `vif_index`, `si`, and `si_normalized`.
+#' @export
 #' @examples
-#' x <- data.frame(rnorm(20),rnorm(20),rnorm(20),rnorm(20))
-#' si_linear_exc_vif(x,avg_type = "simple", vif_threshold = 4.5)
+#' x <- data.frame(a = runif(20), b = runif(20), c = runif(20))
+#' si_linear_exc_vif(x, avg_type = "simple", vif_threshold = 4.5)
+si_linear_exc_vif <- function(x, avg_type = "simple", vif_threshold = 4.5) {
+  x_df <- as.data.frame(x, check.names = FALSE)
+  x_mat <- as.matrix(x_df)
+  n <- nrow(x_mat)
+  d <- ncol(x_mat)
+  if (d < 2) stop("`si_linear_exc_vif` requires at least 2 columns.")
+  if (n <= d) {
+    stop("Number of observations `nrow(x)` must exceed `ncol(x)` to compute finite VIFs.")
+  }
 
+  vif_calc <- numeric(d)
+  names(vif_calc) <- colnames(x_df)
+  for (j in seq_len(d)) {
+    m_aux <- stats::lm(x_mat[, j] ~ x_mat[, -j, drop = FALSE])
+    r2_j <- summary(m_aux)$r.squared
+    vif_calc[j] <- if (r2_j >= 1 - 1e-12) Inf else 1 / (1 - r2_j)
+  }
 
-si_linear_exc_vif <- function(x,avg_type = "simple", vif_threshold = 4.5)
-{
+  y <- calc_average(x_df, avg_type = avg_type)
+  vif_index <- which(vif_calc > vif_threshold)
 
-  # calculating composite index (ci)
-  y<- calc_average(x,avg_type)
+  if (length(vif_index) > 0 && length(vif_index) < d) {
+    x_n <- x_df[, -vif_index, drop = FALSE]
+  } else {
+    x_n <- x_df
+  }
 
+  x_n_mat <- as.matrix(x_n)
+  d_n <- ncol(x_n_mat)
+  si <- matrix(0, nrow = d_n, ncol = 1)
+  for (i in seq_len(d_n)) {
+    m <- stats::lm(y$ci ~ x_n_mat[, i])
+    si[i, 1] <- summary(m)$r.squared
+  }
+  si_normalized <- if (sum(si) > 0) si / sum(si) else si
 
-  # creating regression model using all the inputs and calculating VIF
-  m <- lm(y$ci~.,data=x)
-  suppressWarnings({ vif_calc <- vif(m) })
-
-  #TODO: Add range for VIF
-
-  vif_index <- which(as.matrix(vif_calc) > vif_threshold)
-  vif_above_threshold <- vif_calc[vif_index]
-
-  if(length(vif_index) != 0)
-  {
-    x_n <- x[-vif_index]
-  }else
-    {
-      x_n <- x
-    }
-
-  d <- dim(x_n)[2]
-  si <- NULL
-
-    for (i in 1:d)
-    {
-      m <- lm(y$ci~as.matrix(x_n[,i]))
-      m_s <- summary(m)
-      r_2 <- m_s$r.squared
-      si <- rbind(si,r_2)
-    }
-  si_normalized <- si/(sum(si))
-  row.names(si) <- NULL
-  row.names(si_normalized) <- NULL
-
-  final_lst <- list(vif_calc,vif_index, si, si_normalized)
-  names(final_lst) <- c("vif_calc", "vif_index","si", "si_normalized")
-  return(final_lst)
+  return(list(
+    vif_calc = vif_calc,
+    vif_index = vif_index,
+    si = si,
+    si_normalized = si_normalized
+  ))
 }

@@ -1,44 +1,31 @@
-#' Calculate Si using linear method by excluding Xi
+#' Calculate leave-one-out linear R-squared contributions
 #'
 #' @name si_linear_exc
+#' @description Computes multivariate R-squared when regressing the composite
+#'   indicator on all variables except `X_i` (`x[, -i]`), enabling decomposition
+#'   into uncorrelated (`S_i^u = 1 - R_{-i}^2` for linear models) and correlated parts.
 #'
-#' @description Calculate Si using linear method by excluding Xi at each iteration while calculating Si
+#' @param x A numeric data frame or matrix with at least 2 columns.
+#' @param avg_type Aggregation rule: `"simple"`, `"geometric"`, or `"harmonic"`.
 #'
-#' @param x A Dataframe
-#' @param avg_type Choosing average type. So far "simple", "geometric" and "harmonic" average are availableç
-#'
-#' @return A data frame
-#'
+#' @return A named list with elements `si` and `si_normalized`.
+#' @export
 #' @examples
-#' x <- data.frame(rnorm(20),rnorm(20),rnorm(20),rnorm(20))
-#' si_linear_exc(x,avg_type = "simple")
+#' x <- data.frame(a = runif(20), b = runif(20), c = runif(20))
+#' si_linear_exc(x, avg_type = "simple")
+si_linear_exc <- function(x, avg_type = "simple") {
+  y <- calc_average(x, avg_type = avg_type)
+  x_mat <- as.matrix(x)
+  d <- ncol(x_mat)
+  if (d < 2) stop("`si_linear_exc` requires at least 2 columns.")
+  s_i_exc <- matrix(0, nrow = d, ncol = 1)
 
-si_linear_exc <- function(x,avg_type = "simple")
-{
-  # calculating composite index (ci)
-  y<- calc_average(x,avg_type)
-
-  # tidying up
-  row.names(y) <- NULL
-  colnames(y) <- c("ci")
-
-  d <- dim(x)[2]
-  s_i_exc <- NULL
-
-  for (i in 1:d)
-  {
-    xx <- x[,-i]
-    #y<- calc_average(xx,avg_type)
-    m <- lm(y$ci~as.matrix(xx))
-    m_s <- summary(m)
-    r_2 <- m_s$r.squared
-    s_i_exc <- rbind(s_i_exc,r_2)
+  for (i in seq_len(d)) {
+    xx <- x_mat[, -i, drop = FALSE]
+    m <- stats::lm(y$ci ~ xx)
+    s_i_exc[i, 1] <- summary(m)$r.squared
   }
 
-  colnames(s_i_exc) <- NULL
-  row.names(s_i_exc) <- NULL
-  si_normalized <-s_i_exc/sum(s_i_exc)
-  final_lst <- list(s_i_exc,si_normalized)
-  names(final_lst) <- c("si","si_normalized")
-  return(final_lst)
+  si_normalized <- if (sum(s_i_exc) > 0) s_i_exc / sum(s_i_exc) else s_i_exc
+  return(list(si = s_i_exc, si_normalized = si_normalized))
 }
